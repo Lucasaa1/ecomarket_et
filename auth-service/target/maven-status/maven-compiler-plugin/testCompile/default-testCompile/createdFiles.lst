@@ -1,0 +1,4 @@
+com\ecomarket\auth\service\AuthServiceTest.class
+com\ecomarket\auth\controller\UsuarioControllerTest.class
+com\ecomarket\auth\controller\AuthControllerTest.class
+com\ecomarket\auth\service\UsuarioServiceTest.class

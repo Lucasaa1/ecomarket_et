@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PedidoService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">order-service</a> &gt; <a href="index.source.html" class="el_package">com.ecomarket.order.service</a> &gt; <span class="el_source">PedidoService.java</span></div><h1>PedidoService.java</h1><pre class="source lang-java linenums">package com.ecomarket.order.service;
+
+import com.ecomarket.order.client.CatalogClient;
+import com.ecomarket.order.dto.InventarioRequest;
+import com.ecomarket.order.dto.PedidoRequest;
+import com.ecomarket.order.dto.PedidoResponse;
+import com.ecomarket.order.dto.ProductoDTO;
+import com.ecomarket.order.exception.RecursoNoEncontradoException;
+import com.ecomarket.order.exception.ServicioRemotoException;
+import com.ecomarket.order.exception.StockInsuficienteException;
+import com.ecomarket.order.model.Pedido;
+import com.ecomarket.order.repository.PedidoRepository;
+import feign.FeignException;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Locale;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+<span class="fc" id="L22">@Slf4j</span>
+@Service
+@RequiredArgsConstructor
+public class PedidoService {
+
+    private static final String ESTADO_CANCELADO = &quot;CANCELADO&quot;;
+
+    private final PedidoRepository pedidoRepository;
+    private final CatalogClient catalogClient;
+
+    @Transactional
+    public PedidoResponse crearPedido(PedidoRequest request) {
+<span class="fc" id="L34">        log.info(&quot;Iniciando creacion de pedido para usuario {} y producto {}&quot;, request.usuarioId(), request.productoId());</span>
+<span class="fc" id="L35">        ProductoDTO producto = obtenerProductoRemoto(request.productoId());</span>
+<span class="fc" id="L36">        validarStock(producto, request.cantidad());</span>
+
+<span class="fc" id="L38">        ProductoDTO productoActualizado = descontarStockRemoto(request.productoId(), request.cantidad());</span>
+        try {
+<span class="fc" id="L40">            Double montoTotal = request.cantidad() * producto.precio();</span>
+<span class="fc" id="L41">            log.info(&quot;Monto calculado para pedido. cantidad={}, precio={}, total={}&quot;,</span>
+<span class="fc" id="L42">                    request.cantidad(), producto.precio(), montoTotal);</span>
+
+<span class="fc" id="L44">            Pedido pedido = Pedido.builder()</span>
+<span class="fc" id="L45">                    .usuarioId(request.usuarioId())</span>
+<span class="fc" id="L46">                    .productoId(request.productoId())</span>
+<span class="fc" id="L47">                    .cantidad(request.cantidad())</span>
+<span class="fc" id="L48">                    .fecha(LocalDateTime.now())</span>
+<span class="fc" id="L49">                    .estado(&quot;PENDIENTE&quot;)</span>
+<span class="fc" id="L50">                    .monto(montoTotal)</span>
+<span class="fc" id="L51">                    .build();</span>
+
+<span class="fc" id="L53">            Pedido guardado = pedidoRepository.save(pedido);</span>
+<span class="fc" id="L54">            log.info(&quot;Pedido creado con id {}. Stock restante producto {}={}&quot;,</span>
+<span class="fc" id="L55">                    guardado.getId(), productoActualizado.id(), productoActualizado.stock());</span>
+<span class="fc" id="L56">            return mapearRespuesta(guardado, producto);</span>
+<span class="fc" id="L57">        } catch (RuntimeException ex) {</span>
+<span class="fc" id="L58">            log.error(&quot;Fallo al guardar pedido despues de descontar stock. Se intentara compensar inventario&quot;, ex);</span>
+<span class="fc" id="L59">            restaurarStockRemoto(request.productoId(), request.cantidad());</span>
+<span class="fc" id="L60">            throw ex;</span>
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List&lt;PedidoResponse&gt; listarPedidos() {
+<span class="fc" id="L66">        log.info(&quot;Listando pedidos&quot;);</span>
+<span class="fc" id="L67">        List&lt;PedidoResponse&gt; pedidos = pedidoRepository.findAll()</span>
+<span class="fc" id="L68">                .stream()</span>
+<span class="fc" id="L69">                .map(this::mapearRespuestaConProducto)</span>
+<span class="fc" id="L70">                .toList();</span>
+<span class="fc" id="L71">        log.info(&quot;Listado de pedidos completado. Total={}&quot;, pedidos.size());</span>
+<span class="fc" id="L72">        return pedidos;</span>
+    }
+
+    @Transactional(readOnly = true)
+    public PedidoResponse obtenerPedido(Integer id) {
+<span class="fc" id="L77">        log.info(&quot;Buscando pedido con id {}&quot;, id);</span>
+<span class="fc" id="L78">        Pedido pedido = buscarPedido(id);</span>
+<span class="fc" id="L79">        return mapearRespuestaConProducto(pedido);</span>
+    }
+
+    @Transactional
+    public void eliminarPedido(Integer id) {
+<span class="fc" id="L84">        log.info(&quot;Iniciando eliminacion de pedido con id {}&quot;, id);</span>
+<span class="fc" id="L85">        Pedido pedido = buscarPedido(id);</span>
+
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        if (!ESTADO_CANCELADO.equals(pedido.getEstado())) {</span>
+<span class="fc" id="L88">            restaurarStockRemoto(pedido.getProductoId(), pedido.getCantidad());</span>
+<span class="fc" id="L89">            log.info(&quot;Stock restaurado antes de eliminar pedido {}&quot;, id);</span>
+        } else {
+<span class="fc" id="L91">            log.info(&quot;Pedido {} ya estaba cancelado; no se restaura stock nuevamente&quot;, id);</span>
+        }
+
+<span class="fc" id="L94">        pedidoRepository.delete(pedido);</span>
+<span class="fc" id="L95">        log.info(&quot;Pedido eliminado con id {}&quot;, id);</span>
+<span class="fc" id="L96">    }</span>
+
+    @Transactional
+    public PedidoResponse cambiarEstado(Integer id, String estado) {
+<span class="fc" id="L100">        log.info(&quot;Iniciando cambio de estado para pedido {} a {}&quot;, id, estado);</span>
+<span class="fc" id="L101">        Pedido pedido = buscarPedido(id);</span>
+<span class="fc" id="L102">        String estadoNormalizado = normalizarEstado(estado);</span>
+
+<span class="fc bfc" id="L104" title="All 2 branches covered.">        if (ESTADO_CANCELADO.equals(pedido.getEstado())) {</span>
+<span class="fc" id="L105">            log.warn(&quot;Cambio de estado rechazado: pedido {} ya esta cancelado&quot;, id);</span>
+<span class="fc" id="L106">            throw new IllegalArgumentException(&quot;El pedido ya esta cancelado y no puede cambiar de estado&quot;);</span>
+        }
+
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        if (ESTADO_CANCELADO.equals(estadoNormalizado)) {</span>
+<span class="fc" id="L110">            restaurarStockRemoto(pedido.getProductoId(), pedido.getCantidad());</span>
+<span class="fc" id="L111">            log.info(&quot;Stock restaurado por cancelacion de pedido {}&quot;, id);</span>
+        }
+
+<span class="fc" id="L114">        pedido.setEstado(estadoNormalizado);</span>
+<span class="fc" id="L115">        Pedido actualizado = pedidoRepository.save(pedido);</span>
+<span class="fc" id="L116">        log.info(&quot;Estado de pedido {} cambiado a {}&quot;, id, estadoNormalizado);</span>
+<span class="fc" id="L117">        return mapearRespuestaConProducto(actualizado);</span>
+    }
+
+    private Pedido buscarPedido(Integer id) {
+<span class="fc" id="L121">        return pedidoRepository.findById(id)</span>
+<span class="fc" id="L122">                .orElseThrow(() -&gt; {</span>
+<span class="fc" id="L123">                    log.warn(&quot;Pedido no encontrado con id {}&quot;, id);</span>
+<span class="fc" id="L124">                    return new RecursoNoEncontradoException(&quot;Pedido no encontrado&quot;);</span>
+                });
+    }
+
+    private ProductoDTO obtenerProductoRemoto(Integer productoId) {
+        try {
+<span class="fc" id="L130">            log.info(&quot;Llamando catalog-service para obtener producto {}&quot;, productoId);</span>
+<span class="fc" id="L131">            ProductoDTO producto = catalogClient.obtenerProducto(productoId);</span>
+<span class="pc bpc" id="L132" title="1 of 4 branches missed.">            if (producto == null || producto.id() == null) {</span>
+<span class="fc" id="L133">                log.warn(&quot;catalog-service respondio producto vacio para id {}&quot;, productoId);</span>
+<span class="fc" id="L134">                throw new RecursoNoEncontradoException(&quot;Producto no encontrado&quot;);</span>
+            }
+<span class="fc" id="L136">            log.info(&quot;Producto {} obtenido desde catalog-service con stock {}&quot;, producto.id(), producto.stock());</span>
+<span class="fc" id="L137">            return producto;</span>
+<span class="fc" id="L138">        } catch (FeignException.NotFound ex) {</span>
+<span class="fc" id="L139">            log.warn(&quot;catalog-service no encontro producto {}&quot;, productoId);</span>
+<span class="fc" id="L140">            throw new RecursoNoEncontradoException(&quot;Producto no encontrado&quot;);</span>
+<span class="fc" id="L141">        } catch (FeignException.BadRequest ex) {</span>
+<span class="fc" id="L142">            log.warn(&quot;catalog-service rechazo solicitud para producto {}: {}&quot;, productoId, ex.getMessage());</span>
+<span class="fc" id="L143">            throw new IllegalArgumentException(&quot;Solicitud invalida al consultar catalogo&quot;);</span>
+<span class="fc" id="L144">        } catch (FeignException ex) {</span>
+<span class="fc" id="L145">            log.error(&quot;Error llamando catalog-service para producto {}. status={}&quot;, productoId, ex.status(), ex);</span>
+<span class="fc" id="L146">            throw new ServicioRemotoException(&quot;No fue posible consultar el catalogo de productos&quot;);</span>
+        }
+    }
+
+    private ProductoDTO descontarStockRemoto(Integer productoId, Integer cantidad) {
+        try {
+<span class="fc" id="L152">            log.info(&quot;Solicitando descuento de stock. producto={}, cantidad={}&quot;, productoId, cantidad);</span>
+<span class="fc" id="L153">            ProductoDTO producto = catalogClient.descontarStock(productoId, new InventarioRequest(cantidad));</span>
+<span class="fc" id="L154">            log.info(&quot;Descuento confirmado por catalog-service. producto={}, stockActual={}&quot;, producto.id(), producto.stock());</span>
+<span class="fc" id="L155">            return producto;</span>
+<span class="nc" id="L156">        } catch (FeignException.NotFound ex) {</span>
+<span class="nc" id="L157">            log.warn(&quot;No se pudo descontar stock: producto {} no existe&quot;, productoId);</span>
+<span class="nc" id="L158">            throw new RecursoNoEncontradoException(&quot;Producto no encontrado&quot;);</span>
+<span class="fc" id="L159">        } catch (FeignException.Conflict ex) {</span>
+<span class="fc" id="L160">            log.warn(&quot;No se pudo descontar stock por stock insuficiente. producto={}, cantidad={}&quot;, productoId, cantidad);</span>
+<span class="fc" id="L161">            throw new StockInsuficienteException(&quot;Stock insuficiente para el producto solicitado&quot;);</span>
+<span class="nc" id="L162">        } catch (FeignException.BadRequest ex) {</span>
+<span class="nc" id="L163">            log.warn(&quot;No se pudo descontar stock por solicitud invalida o stock insuficiente. producto={}, cantidad={}&quot;,</span>
+                    productoId, cantidad);
+<span class="nc" id="L165">            throw new StockInsuficienteException(&quot;Stock insuficiente para el producto solicitado&quot;);</span>
+<span class="fc" id="L166">        } catch (FeignException.Forbidden ex) {</span>
+<span class="fc" id="L167">            log.warn(&quot;catalog-service rechazo descuento de stock por permisos. producto={}&quot;, productoId);</span>
+<span class="fc" id="L168">            throw new ServicioRemotoException(&quot;No autorizado para modificar inventario&quot;);</span>
+<span class="nc" id="L169">        } catch (FeignException.Unauthorized ex) {</span>
+<span class="nc" id="L170">            log.warn(&quot;catalog-service rechazo descuento de stock por falta de autenticacion. producto={}&quot;, productoId);</span>
+<span class="nc" id="L171">            throw new ServicioRemotoException(&quot;No autenticado para modificar inventario&quot;);</span>
+<span class="nc" id="L172">        } catch (FeignException ex) {</span>
+<span class="nc" id="L173">            log.error(&quot;Error inesperado descontando stock. producto={}, status={}&quot;, productoId, ex.status(), ex);</span>
+<span class="nc" id="L174">            throw new ServicioRemotoException(&quot;No fue posible descontar stock del producto&quot;);</span>
+        }
+    }
+
+    private ProductoDTO restaurarStockRemoto(Integer productoId, Integer cantidad) {
+        try {
+<span class="fc" id="L180">            log.info(&quot;Solicitando restauracion de stock. producto={}, cantidad={}&quot;, productoId, cantidad);</span>
+<span class="fc" id="L181">            ProductoDTO producto = catalogClient.restaurarStock(productoId, new InventarioRequest(cantidad));</span>
+<span class="fc" id="L182">            log.info(&quot;Restauracion confirmada por catalog-service. producto={}, stockActual={}&quot;, producto.id(), producto.stock());</span>
+<span class="fc" id="L183">            return producto;</span>
+<span class="nc" id="L184">        } catch (FeignException.NotFound ex) {</span>
+<span class="nc" id="L185">            log.warn(&quot;No se pudo restaurar stock: producto {} no existe&quot;, productoId);</span>
+<span class="nc" id="L186">            throw new RecursoNoEncontradoException(&quot;Producto no encontrado&quot;);</span>
+<span class="nc" id="L187">        } catch (FeignException.BadRequest ex) {</span>
+<span class="nc" id="L188">            log.warn(&quot;catalog-service rechazo restauracion de stock. producto={}, cantidad={}&quot;, productoId, cantidad);</span>
+<span class="nc" id="L189">            throw new IllegalArgumentException(&quot;Solicitud invalida al restaurar inventario&quot;);</span>
+<span class="nc" id="L190">        } catch (FeignException.Forbidden ex) {</span>
+<span class="nc" id="L191">            log.warn(&quot;catalog-service rechazo restauracion de stock por permisos. producto={}&quot;, productoId);</span>
+<span class="nc" id="L192">            throw new ServicioRemotoException(&quot;No autorizado para modificar inventario&quot;);</span>
+<span class="fc" id="L193">        } catch (FeignException.Unauthorized ex) {</span>
+<span class="fc" id="L194">            log.warn(&quot;catalog-service rechazo restauracion de stock por falta de autenticacion. producto={}&quot;, productoId);</span>
+<span class="fc" id="L195">            throw new ServicioRemotoException(&quot;No autenticado para modificar inventario&quot;);</span>
+<span class="nc" id="L196">        } catch (FeignException ex) {</span>
+<span class="nc" id="L197">            log.error(&quot;Error inesperado restaurando stock. producto={}, status={}&quot;, productoId, ex.status(), ex);</span>
+<span class="nc" id="L198">            throw new ServicioRemotoException(&quot;No fue posible restaurar stock del producto&quot;);</span>
+        }
+    }
+
+    private void validarStock(ProductoDTO producto, Integer cantidad) {
+<span class="pc bpc" id="L203" title="1 of 4 branches missed.">        if (producto.stock() == null || producto.stock() &lt; cantidad) {</span>
+<span class="fc" id="L204">            log.warn(&quot;Stock insuficiente para producto {}. solicitado={}, disponible={}&quot;,</span>
+<span class="fc" id="L205">                    producto.id(), cantidad, producto.stock());</span>
+<span class="fc" id="L206">            throw new StockInsuficienteException(&quot;Stock insuficiente para el producto solicitado&quot;);</span>
+        }
+<span class="fc" id="L208">        log.info(&quot;Stock validado para producto {}. solicitado={}, disponible={}&quot;,</span>
+<span class="fc" id="L209">                producto.id(), cantidad, producto.stock());</span>
+<span class="fc" id="L210">    }</span>
+
+    private String normalizarEstado(String estado) {
+<span class="fc" id="L213">        String estadoNormalizado = estado.trim().toUpperCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L214" title="1 of 2 branches missed.">        if (!estadoNormalizado.equals(&quot;PENDIENTE&quot;)</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">                &amp;&amp; !estadoNormalizado.equals(&quot;PAGADO&quot;)</span>
+<span class="pc bpc" id="L216" title="1 of 2 branches missed.">                &amp;&amp; !estadoNormalizado.equals(&quot;ENTREGADO&quot;)</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">                &amp;&amp; !estadoNormalizado.equals(ESTADO_CANCELADO)) {</span>
+<span class="fc" id="L218">            log.warn(&quot;Estado de pedido invalido recibido: {}&quot;, estado);</span>
+<span class="fc" id="L219">            throw new IllegalArgumentException(&quot;Estado permitido: PENDIENTE, PAGADO, ENTREGADO o CANCELADO&quot;);</span>
+        }
+<span class="fc" id="L221">        return estadoNormalizado;</span>
+    }
+
+    private PedidoResponse mapearRespuestaConProducto(Pedido pedido) {
+<span class="fc" id="L225">        ProductoDTO producto = obtenerProductoRemoto(pedido.getProductoId());</span>
+<span class="fc" id="L226">        return mapearRespuesta(pedido, producto);</span>
+    }
+
+    private PedidoResponse mapearRespuesta(Pedido pedido, ProductoDTO producto) {
+<span class="fc" id="L230">        return new PedidoResponse(</span>
+<span class="fc" id="L231">                pedido.getId(),</span>
+<span class="fc" id="L232">                pedido.getUsuarioId(),</span>
+<span class="fc" id="L233">                pedido.getProductoId(),</span>
+<span class="fc" id="L234">                producto.nombre(),</span>
+<span class="fc" id="L235">                pedido.getCantidad(),</span>
+<span class="fc" id="L236">                pedido.getFecha(),</span>
+<span class="fc" id="L237">                pedido.getEstado(),</span>
+<span class="fc" id="L238">                pedido.getMonto()</span>
+        );
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

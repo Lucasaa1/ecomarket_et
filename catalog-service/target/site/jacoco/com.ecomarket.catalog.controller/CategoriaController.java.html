@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CategoriaController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">catalog-service</a> &gt; <a href="index.source.html" class="el_package">com.ecomarket.catalog.controller</a> &gt; <span class="el_source">CategoriaController.java</span></div><h1>CategoriaController.java</h1><pre class="source lang-java linenums">package com.ecomarket.catalog.controller;
+
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.ecomarket.catalog.dto.CategoriaRequest;
+import com.ecomarket.catalog.dto.CategoriaResponse;
+import com.ecomarket.catalog.service.CategoriaService;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.linkTo;
+import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
+
+<span class="fc" id="L36">@Slf4j</span>
+@Validated
+@RestController
+@RequestMapping(&quot;/api/v1/categorias&quot;)
+@CrossOrigin(origins = &quot;*&quot;)
+@RequiredArgsConstructor
+@Tag(name = &quot;Categorias&quot;, description = &quot;Operaciones de administracion y consulta de categorias&quot;)
+public class CategoriaController {
+
+    private final CategoriaService categoriaService;
+
+    @Operation(summary = &quot;Crear categoria&quot;, description = &quot;Registra una nueva categoria en el catalogo.&quot;)
+    @ApiResponses({
+            @ApiResponse(responseCode = &quot;201&quot;, description = &quot;Categoria creada correctamente&quot;),
+            @ApiResponse(responseCode = &quot;400&quot;, description = &quot;Solicitud invalida&quot;),
+            @ApiResponse(responseCode = &quot;401&quot;, description = &quot;No autenticado&quot;),
+            @ApiResponse(responseCode = &quot;403&quot;, description = &quot;Acceso denegado&quot;),
+            @ApiResponse(responseCode = &quot;409&quot;, description = &quot;Categoria duplicada&quot;)
+    })
+    @PostMapping
+    public ResponseEntity&lt;CategoriaResponse&gt; crearCategoria(@Valid @RequestBody CategoriaRequest request) {
+<span class="fc" id="L57">        log.info(&quot;HTTP POST /api/v1/categorias iniciado para nombre {}&quot;, request.nombre());</span>
+<span class="fc" id="L58">        CategoriaResponse response = categoriaService.crearCategoria(request);</span>
+<span class="fc" id="L59">        log.info(&quot;HTTP POST /api/v1/categorias finalizado con id {}&quot;, response.id());</span>
+<span class="fc" id="L60">        return ResponseEntity.status(HttpStatus.CREATED).body(response);</span>
+    }
+
+    @Operation(summary = &quot;Listar categorias&quot;, description = &quot;Obtiene todas las categorias registradas.&quot;)
+    @ApiResponses({
+            @ApiResponse(responseCode = &quot;200&quot;, description = &quot;Categorias encontradas&quot;),
+            @ApiResponse(responseCode = &quot;204&quot;, description = &quot;No existen categorias registradas&quot;)
+    })
+    @GetMapping
+    public ResponseEntity&lt;List&lt;CategoriaHateoasResponse&gt;&gt; listarCategorias() {
+<span class="fc" id="L70">        log.info(&quot;HTTP GET /api/v1/categorias iniciado&quot;);</span>
+<span class="fc" id="L71">        List&lt;CategoriaResponse&gt; categorias = categoriaService.listarCategorias();</span>
+<span class="fc" id="L72">        log.info(&quot;HTTP GET /api/v1/categorias finalizado. Total={}&quot;, categorias.size());</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">        if (categorias.isEmpty()) {</span>
+<span class="fc" id="L74">            return ResponseEntity.noContent().build();</span>
+        }
+<span class="fc" id="L76">        return ResponseEntity.ok(categorias.stream().map(this::agregarLinksListado).toList());</span>
+    }
+
+    @Operation(summary = &quot;Obtener categoria&quot;, description = &quot;Obtiene una categoria por su identificador.&quot;)
+    @ApiResponses({
+            @ApiResponse(responseCode = &quot;200&quot;, description = &quot;Categoria encontrada&quot;),
+            @ApiResponse(responseCode = &quot;404&quot;, description = &quot;Categoria no encontrada&quot;)
+    })
+    @GetMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;CategoriaHateoasResponse&gt; obtenerCategoria(@PathVariable @Positive(message = &quot;El id debe ser mayor que 0&quot;) Integer id) {
+<span class="fc" id="L86">        log.info(&quot;HTTP GET /api/v1/categorias/{} iniciado&quot;, id);</span>
+<span class="fc" id="L87">        CategoriaResponse categoria = categoriaService.obtenerCategoria(id);</span>
+<span class="fc" id="L88">        log.info(&quot;HTTP GET /api/v1/categorias/{} finalizado&quot;, id);</span>
+<span class="fc" id="L89">        return ResponseEntity.ok(agregarSelf(categoria));</span>
+    }
+
+    @Operation(summary = &quot;Actualizar categoria&quot;, description = &quot;Actualiza los datos de una categoria existente.&quot;)
+    @ApiResponses({
+            @ApiResponse(responseCode = &quot;200&quot;, description = &quot;Categoria actualizada correctamente&quot;),
+            @ApiResponse(responseCode = &quot;400&quot;, description = &quot;Solicitud invalida&quot;),
+            @ApiResponse(responseCode = &quot;401&quot;, description = &quot;No autenticado&quot;),
+            @ApiResponse(responseCode = &quot;403&quot;, description = &quot;Acceso denegado&quot;),
+            @ApiResponse(responseCode = &quot;404&quot;, description = &quot;Categoria no encontrada&quot;),
+            @ApiResponse(responseCode = &quot;409&quot;, description = &quot;Categoria duplicada&quot;)
+    })
+    @PutMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;CategoriaResponse&gt; actualizarCategoria(
+            @PathVariable @Positive(message = &quot;El id debe ser mayor que 0&quot;) Integer id,
+            @Valid @RequestBody CategoriaRequest request
+    ) {
+<span class="fc" id="L106">        log.info(&quot;HTTP PUT /api/v1/categorias/{} iniciado&quot;, id);</span>
+<span class="fc" id="L107">        CategoriaResponse categoria = categoriaService.actualizarCategoria(id, request);</span>
+<span class="fc" id="L108">        log.info(&quot;HTTP PUT /api/v1/categorias/{} finalizado&quot;, id);</span>
+<span class="fc" id="L109">        return ResponseEntity.ok(categoria);</span>
+    }
+
+    @Operation(summary = &quot;Eliminar categoria&quot;, description = &quot;Elimina una categoria por su identificador.&quot;)
+    @ApiResponses({
+            @ApiResponse(responseCode = &quot;400&quot;, description = &quot;Categoria con productos asociados&quot;),
+            @ApiResponse(responseCode = &quot;204&quot;, description = &quot;Categoria eliminada correctamente&quot;),
+            @ApiResponse(responseCode = &quot;401&quot;, description = &quot;No autenticado&quot;),
+            @ApiResponse(responseCode = &quot;403&quot;, description = &quot;Acceso denegado&quot;),
+            @ApiResponse(responseCode = &quot;404&quot;, description = &quot;Categoria no encontrada&quot;)
+    })
+    @DeleteMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Void&gt; eliminarCategoria(@PathVariable @Positive(message = &quot;El id debe ser mayor que 0&quot;) Integer id) {
+<span class="fc" id="L122">        log.info(&quot;HTTP DELETE /api/v1/categorias/{} iniciado&quot;, id);</span>
+<span class="fc" id="L123">        categoriaService.eliminarCategoria(id);</span>
+<span class="fc" id="L124">        log.info(&quot;HTTP DELETE /api/v1/categorias/{} finalizado&quot;, id);</span>
+<span class="fc" id="L125">        return ResponseEntity.noContent().build();</span>
+    }
+
+    private CategoriaHateoasResponse agregarSelf(CategoriaResponse categoria) {
+<span class="fc" id="L129">        return CategoriaHateoasResponse.of(categoria, Map.of(</span>
+<span class="fc" id="L130">                &quot;self&quot;, LinkResponse.of(linkTo(methodOn(CategoriaController.class).obtenerCategoria(categoria.id())).withSelfRel().getHref())</span>
+        ));
+    }
+
+    private CategoriaHateoasResponse agregarLinksListado(CategoriaResponse categoria) {
+<span class="fc" id="L135">        return CategoriaHateoasResponse.of(categoria, Map.of(</span>
+<span class="fc" id="L136">                &quot;self&quot;, LinkResponse.of(linkTo(methodOn(CategoriaController.class).obtenerCategoria(categoria.id())).withSelfRel().getHref()),</span>
+<span class="fc" id="L137">                &quot;update&quot;, LinkResponse.of(linkTo(methodOn(CategoriaController.class).actualizarCategoria(categoria.id(), null)).withRel(&quot;update&quot;).getHref())</span>
+        ));
+    }
+
+<span class="fc" id="L141">    public record CategoriaHateoasResponse(</span>
+            Integer id,
+            String nombre,
+            @JsonProperty(&quot;_links&quot;) Map&lt;String, LinkResponse&gt; links
+    ) {
+        private static CategoriaHateoasResponse of(CategoriaResponse categoria, Map&lt;String, LinkResponse&gt; links) {
+<span class="fc" id="L147">            return new CategoriaHateoasResponse(categoria.id(), categoria.nombre(), links);</span>
+        }
+    }
+
+<span class="fc" id="L151">    public record LinkResponse(String href) {</span>
+        private static LinkResponse of(String href) {
+<span class="fc" id="L153">            return new LinkResponse(href);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

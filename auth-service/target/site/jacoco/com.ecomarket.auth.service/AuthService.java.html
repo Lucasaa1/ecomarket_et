@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">auth-service</a> &gt; <a href="index.source.html" class="el_package">com.ecomarket.auth.service</a> &gt; <span class="el_source">AuthService.java</span></div><h1>AuthService.java</h1><pre class="source lang-java linenums">package com.ecomarket.auth.service;
+
+import com.ecomarket.auth.dto.LoginRequest;
+import com.ecomarket.auth.dto.LoginResponse;
+import com.ecomarket.auth.dto.RegistroRequest;
+import com.ecomarket.auth.dto.UsuarioResponse;
+import com.ecomarket.auth.exception.CredencialesInvalidasException;
+import com.ecomarket.auth.exception.UsuarioYaExisteException;
+import com.ecomarket.auth.model.Usuario;
+import com.ecomarket.auth.repository.UsuarioRepository;
+import com.ecomarket.auth.security.JwtService;
+import java.util.Locale;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+<span class="fc" id="L19">@Slf4j</span>
+@Service
+@RequiredArgsConstructor
+public class AuthService {
+
+    private final UsuarioRepository usuarioRepository;
+    private final UsuarioService usuarioService;
+    private final JwtService jwtService;
+    private final PasswordEncoder passwordEncoder;
+
+    @Transactional
+    public UsuarioResponse registrar(RegistroRequest request) {
+<span class="fc" id="L31">        log.info(&quot;Iniciando registro de usuario para correo {}&quot;, request.correo());</span>
+<span class="fc" id="L32">        String correo = normalizarCorreo(request.correo());</span>
+<span class="fc" id="L33">        String rol = normalizarRol(request.rol());</span>
+
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        if (usuarioRepository.findByCorreo(correo).isPresent()) {</span>
+<span class="fc" id="L36">            log.warn(&quot;Registro rechazado: correo {} ya existe&quot;, correo);</span>
+<span class="fc" id="L37">            throw new UsuarioYaExisteException(&quot;Ya existe un usuario con ese correo&quot;);</span>
+        }
+
+<span class="fc" id="L40">        Usuario usuario = Usuario.builder()</span>
+<span class="fc" id="L41">                .nombre(request.nombre().trim())</span>
+<span class="fc" id="L42">                .correo(correo)</span>
+<span class="fc" id="L43">                .password(passwordEncoder.encode(request.password()))</span>
+<span class="fc" id="L44">                .rol(rol)</span>
+<span class="fc" id="L45">                .build();</span>
+
+<span class="fc" id="L47">        Usuario guardado = usuarioRepository.save(usuario);</span>
+<span class="fc" id="L48">        log.info(&quot;Usuario creado con correo {} y rol {}&quot;, guardado.getCorreo(), guardado.getRol());</span>
+<span class="fc" id="L49">        return usuarioService.mapearUsuarioResponse(guardado);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public LoginResponse login(LoginRequest request) {
+<span class="fc" id="L54">        log.info(&quot;Iniciando login para correo {}&quot;, request.correo());</span>
+<span class="fc" id="L55">        String correo = normalizarCorreo(request.correo());</span>
+<span class="fc" id="L56">        Usuario usuario = usuarioRepository.findByCorreo(correo)</span>
+<span class="fc" id="L57">                .orElseThrow(() -&gt; {</span>
+<span class="fc" id="L58">                    log.warn(&quot;Login fallido para correo {}&quot;, correo);</span>
+<span class="fc" id="L59">                    return new CredencialesInvalidasException(&quot;Credenciales invalidas&quot;);</span>
+                });
+
+<span class="fc bfc" id="L62" title="All 2 branches covered.">        if (!passwordEncoder.matches(request.password(), usuario.getPassword())) {</span>
+<span class="fc" id="L63">            log.warn(&quot;Login fallido para correo {}&quot;, correo);</span>
+<span class="fc" id="L64">            throw new CredencialesInvalidasException(&quot;Credenciales invalidas&quot;);</span>
+        }
+
+<span class="fc" id="L67">        String token = jwtService.generarToken(usuario);</span>
+<span class="fc" id="L68">        log.info(&quot;Login exitoso para correo {}&quot;, correo);</span>
+<span class="fc" id="L69">        return new LoginResponse(</span>
+                token,
+                &quot;Bearer&quot;,
+<span class="fc" id="L72">                jwtService.getExpirationMs(),</span>
+<span class="fc" id="L73">                usuarioService.mapearUsuarioResponse(usuario)</span>
+        );
+    }
+
+    private String normalizarCorreo(String correo) {
+<span class="fc" id="L78">        return correo.trim().toLowerCase(Locale.ROOT);</span>
+    }
+
+    private String normalizarRol(String rol) {
+<span class="fc" id="L82">        String rolNormalizado = rol.trim().toUpperCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L83" title="2 of 4 branches missed.">        if (!rolNormalizado.equals(&quot;ADMIN&quot;) &amp;&amp; !rolNormalizado.equals(&quot;CLIENTE&quot;)) {</span>
+<span class="nc" id="L84">            throw new IllegalArgumentException(&quot;Rol permitido: ADMIN o CLIENTE&quot;);</span>
+        }
+<span class="fc" id="L86">        return rolNormalizado;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

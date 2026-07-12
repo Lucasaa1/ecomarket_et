@@ -1,0 +1,14 @@
+GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED,COMPLEXITY_MISSED,COMPLEXITY_COVERED,METHOD_MISSED,METHOD_COVERED
+catalog-service,com.ecomarket.catalog.controller,CategoriaController,0,150,0,2,0,28,0,9,0,8
+catalog-service,com.ecomarket.catalog.controller,ProductoController.ProductoHateoasResponse,0,41,0,0,0,8,0,2,0,2
+catalog-service,com.ecomarket.catalog.controller,CategoriaController.LinkResponse,0,11,0,0,0,2,0,2,0,2
+catalog-service,com.ecomarket.catalog.controller,ProductoController.LinkResponse,0,11,0,0,0,2,0,2,0,2
+catalog-service,com.ecomarket.catalog.controller,ProductoController,44,149,0,2,8,28,2,9,2,8
+catalog-service,com.ecomarket.catalog.controller,CategoriaController.CategoriaHateoasResponse,0,21,0,0,0,2,0,2,0,2
+catalog-service,com.ecomarket.catalog.exception,GlobalExceptionHandler,0,143,0,0,0,31,0,14,0,14
+catalog-service,com.ecomarket.catalog.exception,RecursoNoEncontradoException,0,4,0,0,0,2,0,1,0,1
+catalog-service,com.ecomarket.catalog.exception,ErrorResponse,0,12,0,0,0,1,0,1,0,1
+catalog-service,com.ecomarket.catalog.exception,StockInsuficienteException,0,4,0,0,0,2,0,1,0,1
+catalog-service,com.ecomarket.catalog.exception,RecursoDuplicadoException,0,4,0,0,0,2,0,1,0,1
+catalog-service,com.ecomarket.catalog.service,CategoriaService,0,196,0,6,0,44,0,14,0,11
+catalog-service,com.ecomarket.catalog.service,ProductoService,0,272,0,6,0,68,0,14,0,11

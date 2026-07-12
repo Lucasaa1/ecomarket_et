@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CategoriaService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">catalog-service</a> &gt; <a href="index.source.html" class="el_package">com.ecomarket.catalog.service</a> &gt; <span class="el_source">CategoriaService.java</span></div><h1>CategoriaService.java</h1><pre class="source lang-java linenums">package com.ecomarket.catalog.service;
+
+import com.ecomarket.catalog.dto.CategoriaRequest;
+import com.ecomarket.catalog.dto.CategoriaResponse;
+import com.ecomarket.catalog.exception.RecursoDuplicadoException;
+import com.ecomarket.catalog.exception.RecursoNoEncontradoException;
+import com.ecomarket.catalog.model.Categoria;
+import com.ecomarket.catalog.repository.CategoriaRepository;
+import com.ecomarket.catalog.repository.ProductoRepository;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+<span class="fc" id="L16">@Slf4j</span>
+@Service
+@RequiredArgsConstructor
+public class CategoriaService {
+
+    private final CategoriaRepository categoriaRepository;
+    private final ProductoRepository productoRepository;
+
+    @Transactional
+    public CategoriaResponse crearCategoria(CategoriaRequest request) {
+<span class="fc" id="L26">        log.info(&quot;Iniciando creacion de categoria con nombre {}&quot;, request.nombre());</span>
+<span class="fc bfc" id="L27" title="All 2 branches covered.">        if (categoriaRepository.findByNombreIgnoreCase(request.nombre().trim()).isPresent()) {</span>
+<span class="fc" id="L28">            log.warn(&quot;Creacion de categoria rechazada: nombre {} ya existe&quot;, request.nombre());</span>
+<span class="fc" id="L29">            throw new RecursoDuplicadoException(&quot;Ya existe una categoria con ese nombre&quot;);</span>
+        }
+
+<span class="fc" id="L32">        Categoria categoria = Categoria.builder()</span>
+<span class="fc" id="L33">                .nombre(request.nombre().trim())</span>
+<span class="fc" id="L34">                .build();</span>
+
+<span class="fc" id="L36">        Categoria guardada = categoriaRepository.save(categoria);</span>
+<span class="fc" id="L37">        log.info(&quot;Categoria creada con id {} y nombre {}&quot;, guardada.getId(), guardada.getNombre());</span>
+<span class="fc" id="L38">        return mapearRespuesta(guardada);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public List&lt;CategoriaResponse&gt; listarCategorias() {
+<span class="fc" id="L43">        log.info(&quot;Listando categorias&quot;);</span>
+<span class="fc" id="L44">        List&lt;CategoriaResponse&gt; categorias = categoriaRepository.findAll()</span>
+<span class="fc" id="L45">                .stream()</span>
+<span class="fc" id="L46">                .map(this::mapearRespuesta)</span>
+<span class="fc" id="L47">                .toList();</span>
+<span class="fc" id="L48">        log.info(&quot;Listado de categorias completado. Total={}&quot;, categorias.size());</span>
+<span class="fc" id="L49">        return categorias;</span>
+    }
+
+    @Transactional(readOnly = true)
+    public CategoriaResponse obtenerCategoria(Integer id) {
+<span class="fc" id="L54">        log.info(&quot;Buscando categoria con id {}&quot;, id);</span>
+<span class="fc" id="L55">        return mapearRespuesta(buscarCategoria(id));</span>
+    }
+
+    @Transactional
+    public CategoriaResponse actualizarCategoria(Integer id, CategoriaRequest request) {
+<span class="fc" id="L60">        log.info(&quot;Iniciando actualizacion de categoria con id {}&quot;, id);</span>
+<span class="fc" id="L61">        Categoria categoria = buscarCategoria(id);</span>
+<span class="fc" id="L62">        categoriaRepository.findByNombreIgnoreCase(request.nombre().trim())</span>
+<span class="fc bfc" id="L63" title="All 2 branches covered.">                .filter(existente -&gt; !existente.getId().equals(id))</span>
+<span class="fc" id="L64">                .ifPresent(existente -&gt; {</span>
+<span class="fc" id="L65">                    log.warn(&quot;Actualizacion de categoria rechazada: nombre {} ya existe&quot;, request.nombre());</span>
+<span class="fc" id="L66">                    throw new RecursoDuplicadoException(&quot;Ya existe una categoria con ese nombre&quot;);</span>
+                });
+
+<span class="fc" id="L69">        categoria.setNombre(request.nombre().trim());</span>
+<span class="fc" id="L70">        Categoria actualizada = categoriaRepository.save(categoria);</span>
+<span class="fc" id="L71">        log.info(&quot;Categoria actualizada con id {}&quot;, id);</span>
+<span class="fc" id="L72">        return mapearRespuesta(actualizada);</span>
+    }
+
+    @Transactional
+    public void eliminarCategoria(Integer id) {
+<span class="fc" id="L77">        log.info(&quot;Iniciando eliminacion de categoria con id {}&quot;, id);</span>
+<span class="fc" id="L78">        Categoria categoria = buscarCategoria(id);</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        if (productoRepository.existsByCategoriaId(id)) {</span>
+<span class="fc" id="L80">            log.warn(&quot;Eliminacion de categoria {} rechazada: existen productos asociados&quot;, id);</span>
+<span class="fc" id="L81">            throw new IllegalArgumentException(&quot;No se puede eliminar una categoria con productos asociados&quot;);</span>
+        }
+
+<span class="fc" id="L84">        categoriaRepository.delete(categoria);</span>
+<span class="fc" id="L85">        log.info(&quot;Categoria eliminada con id {}&quot;, id);</span>
+<span class="fc" id="L86">    }</span>
+
+    public Categoria buscarCategoria(Integer id) {
+<span class="fc" id="L89">        return categoriaRepository.findById(id)</span>
+<span class="fc" id="L90">                .orElseThrow(() -&gt; {</span>
+<span class="fc" id="L91">                    log.warn(&quot;Categoria no encontrada con id {}&quot;, id);</span>
+<span class="fc" id="L92">                    return new RecursoNoEncontradoException(&quot;Categoria no encontrada&quot;);</span>
+                });
+    }
+
+    public CategoriaResponse mapearRespuesta(Categoria categoria) {
+<span class="fc" id="L97">        return new CategoriaResponse(categoria.getId(), categoria.getNombre());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

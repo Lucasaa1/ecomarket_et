@@ -1,0 +1,10 @@
+GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED,COMPLEXITY_MISSED,COMPLEXITY_COVERED,METHOD_MISSED,METHOD_COVERED
+order-service,com.ecomarket.order.service,PedidoService,112,539,4,18,24,119,4,22,0,15
+order-service,com.ecomarket.order.exception,ErrorResponse,0,12,0,0,0,1,0,1,0,1
+order-service,com.ecomarket.order.exception,RecursoNoEncontradoException,0,4,0,0,0,2,0,1,0,1
+order-service,com.ecomarket.order.exception,StockInsuficienteException,0,4,0,0,0,2,0,1,0,1
+order-service,com.ecomarket.order.exception,ServicioRemotoException,0,4,0,0,0,2,0,1,0,1
+order-service,com.ecomarket.order.exception,GlobalExceptionHandler,0,153,0,0,0,33,0,15,0,15
+order-service,com.ecomarket.order.client,CatalogClientConfig,0,47,1,5,0,10,1,7,0,5
+order-service,com.ecomarket.order.client,CatalogClientFallback,0,34,0,0,0,8,0,5,0,5
+order-service,com.ecomarket.order.controller,PedidoController,12,87,0,2,3,20,0,7,0,6
