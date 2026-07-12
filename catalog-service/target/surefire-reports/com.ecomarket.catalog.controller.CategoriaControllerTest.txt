@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: com.ecomarket.catalog.controller.CategoriaControllerTest
--------------------------------------------------------------------------------
-Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.958 s -- in com.ecomarket.catalog.controller.CategoriaControllerTest

@@ -1,5 +1,0 @@
-# Created at 2026-06-30T16:42:04.404
-Boot Manifest-JAR contains absolute paths in classpath 'D:\repositorio\ecomarket-microservicios-main\auth-service\target\test-classes'
-Hint: <argLine>-Djdk.net.URLClassPath.disableClassPathURLCheck=true</argLine>
-'other' has different root
-
