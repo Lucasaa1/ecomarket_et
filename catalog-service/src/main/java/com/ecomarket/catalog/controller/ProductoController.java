@@ -25,6 +25,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -45,7 +46,8 @@ public class ProductoController {
 
     private final ProductoService productoService;
 
-    @Operation(summary = "Crear producto", description = "Registra un nuevo producto en el catalogo.")
+    @Operation(summary = "Crear producto", description = "Registra un nuevo producto en el catalogo. Requiere rol ADMIN.")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Producto creado correctamente"),
             @ApiResponse(responseCode = "400", description = "Solicitud invalida"),
@@ -90,7 +92,8 @@ public class ProductoController {
         return ResponseEntity.ok(agregarSelf(producto));
     }
 
-    @Operation(summary = "Actualizar producto", description = "Actualiza los datos de un producto existente.")
+    @Operation(summary = "Actualizar producto", description = "Actualiza los datos de un producto existente. Requiere rol ADMIN.")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Producto actualizado correctamente"),
             @ApiResponse(responseCode = "400", description = "Solicitud invalida"),
@@ -109,7 +112,8 @@ public class ProductoController {
         return ResponseEntity.ok(producto);
     }
 
-    @Operation(summary = "Eliminar producto", description = "Elimina un producto por su identificador.")
+    @Operation(summary = "Eliminar producto", description = "Elimina un producto por su identificador. Requiere rol ADMIN.")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Producto eliminado correctamente"),
             @ApiResponse(responseCode = "401", description = "No autenticado"),
@@ -124,7 +128,8 @@ public class ProductoController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Descontar stock", description = "Descuenta unidades del stock disponible de un producto.")
+    @Operation(summary = "Descontar stock", description = "Descuenta unidades del stock disponible de un producto. Requiere JWT con rol ADMIN o CLIENTE.")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Stock descontado correctamente"),
             @ApiResponse(responseCode = "400", description = "Solicitud invalida"),
@@ -144,7 +149,8 @@ public class ProductoController {
         return ResponseEntity.ok(producto);
     }
 
-    @Operation(summary = "Restaurar stock", description = "Restaura unidades al stock disponible de un producto.")
+    @Operation(summary = "Restaurar stock", description = "Restaura unidades al stock disponible de un producto. Requiere JWT con rol ADMIN o CLIENTE.")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Stock restaurado correctamente"),
             @ApiResponse(responseCode = "400", description = "Solicitud invalida"),

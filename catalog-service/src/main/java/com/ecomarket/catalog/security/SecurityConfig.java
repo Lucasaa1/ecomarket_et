@@ -33,6 +33,14 @@ public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Excepti
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
                         .requestMatchers(
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
+                                "/webjars/**")
+                        .permitAll()
+
+                        .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/productos/**",
                                 "/api/v1/categorias/**")

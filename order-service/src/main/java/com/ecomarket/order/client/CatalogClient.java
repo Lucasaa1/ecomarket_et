@@ -13,7 +13,7 @@ import com.ecomarket.order.dto.ProductoDTO;
         name = "catalog-service",
         url = "${catalog.service.url}",
         configuration = CatalogClientConfig.class,
-        fallback = CatalogClientFallback.class
+        fallbackFactory = CatalogClientFallbackFactory.class
 )
 public interface CatalogClient {
 

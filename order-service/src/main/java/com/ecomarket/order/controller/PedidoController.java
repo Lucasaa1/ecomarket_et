@@ -24,6 +24,7 @@ import com.ecomarket.order.service.PedidoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -37,11 +38,12 @@ import lombok.extern.slf4j.Slf4j;
 @CrossOrigin(origins = "*", methods = {RequestMethod.GET, RequestMethod.POST, RequestMethod.PATCH, RequestMethod.PUT, RequestMethod.DELETE, RequestMethod.OPTIONS})
 @RequiredArgsConstructor
 @Tag(name = "Pedidos", description = "Operaciones de creacion, consulta, eliminacion y cambio de estado de pedidos")
+@SecurityRequirement(name = "bearerAuth")
 public class PedidoController {
 
     private final PedidoService pedidoService;
 
-    @Operation(summary = "Crear pedido", description = "Registra un nuevo pedido y descuenta el stock del producto asociado.")
+    @Operation(summary = "Crear pedido", description = "Registra un nuevo pedido para el usuario autenticado y descuenta el stock del producto asociado.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Pedido creado correctamente"),
             @ApiResponse(responseCode = "400", description = "Solicitud invalida"),
@@ -53,13 +55,13 @@ public class PedidoController {
     })
     @PostMapping
     public ResponseEntity<PedidoResponse> crearPedido(@Valid @RequestBody PedidoRequest request) {
-        log.info("HTTP POST /api/v1/pedidos iniciado para usuario {} y producto {}", request.usuarioId(), request.productoId());
+        log.info("HTTP POST /api/v1/pedidos iniciado para producto {}", request.productoId());
         PedidoResponse response = pedidoService.crearPedido(request);
         log.info("HTTP POST /api/v1/pedidos finalizado con id {}", response.id());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    @Operation(summary = "Listar pedidos", description = "Obtiene todos los pedidos registrados.")
+    @Operation(summary = "Listar pedidos", description = "Obtiene pedidos. ADMIN ve todos; CLIENTE solo ve sus propios pedidos.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Pedidos encontrados"),
             @ApiResponse(responseCode = "204", description = "No existen pedidos registrados"),
@@ -78,7 +80,7 @@ public class PedidoController {
         return ResponseEntity.ok(pedidos);
     }
 
-    @Operation(summary = "Obtener pedido", description = "Obtiene un pedido por su identificador.")
+    @Operation(summary = "Obtener pedido", description = "Obtiene un pedido por su identificador. CLIENTE solo puede consultar pedidos propios.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Pedido encontrado"),
             @ApiResponse(responseCode = "401", description = "No autenticado"),
@@ -94,7 +96,7 @@ public class PedidoController {
         return ResponseEntity.ok(pedido);
     }
 
-    @Operation(summary = "Eliminar pedido", description = "Elimina un pedido por su identificador.")
+    @Operation(summary = "Eliminar pedido", description = "Elimina un pedido por su identificador. CLIENTE solo puede eliminar pedidos propios.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Pedido eliminado correctamente"),
             @ApiResponse(responseCode = "401", description = "No autenticado"),
@@ -110,7 +112,7 @@ public class PedidoController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Cambiar estado de pedido", description = "Actualiza el estado de un pedido existente.")
+    @Operation(summary = "Cambiar estado de pedido", description = "Actualiza el estado de un pedido existente. CLIENTE solo puede cancelar pedidos propios; ADMIN puede usar los estados permitidos.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Estado actualizado correctamente"),
             @ApiResponse(responseCode = "400", description = "Solicitud invalida"),

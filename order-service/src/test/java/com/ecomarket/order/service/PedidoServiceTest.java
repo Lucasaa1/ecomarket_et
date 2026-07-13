@@ -17,6 +17,7 @@ import com.ecomarket.order.exception.ServicioRemotoException;
 import com.ecomarket.order.exception.StockInsuficienteException;
 import com.ecomarket.order.model.Pedido;
 import com.ecomarket.order.repository.PedidoRepository;
+import com.ecomarket.order.security.UsuarioAutenticado;
 import feign.FeignException;
 import feign.Request;
 import feign.Response;
@@ -25,6 +26,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +35,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @ExtendWith(MockitoExtension.class)
 class PedidoServiceTest {
@@ -45,11 +53,21 @@ class PedidoServiceTest {
     @InjectMocks
     private PedidoService pedidoService;
 
+    @BeforeEach
+    void setUp() {
+        autenticarUsuario(1, "ADMIN");
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     @DisplayName("shouldCreateOrderSuccessfully")
     void shouldCreateOrderSuccessfully() {
         // Arrange
-        PedidoRequest request = new PedidoRequest(1, 2, 3);
+        PedidoRequest request = new PedidoRequest(99, 2, 3);
         ProductoDTO producto = producto(2, "Manzana", 1200.0, 10);
         ProductoDTO productoActualizado = producto(2, "Manzana", 1200.0, 7);
         Pedido guardado = pedido(5, 1, 2, 3, "PENDIENTE", 3600.0);
@@ -67,6 +85,7 @@ class PedidoServiceTest {
         assertEquals(3600.0, response.monto());
         ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
         verify(pedidoRepository).save(captor.capture());
+        assertEquals(1, captor.getValue().getUsuarioId());
         assertEquals("PENDIENTE", captor.getValue().getEstado());
     }
 
@@ -205,6 +224,76 @@ class PedidoServiceTest {
     }
 
     @Test
+    @DisplayName("shouldListOnlyAuthenticatedCustomerOrders")
+    void shouldListOnlyAuthenticatedCustomerOrders() {
+        // Arrange
+        autenticarUsuario(1, "CLIENTE");
+        when(pedidoRepository.findAllByUsuarioId(1)).thenReturn(List.of(pedido(5, 1, 2, 3, "PENDIENTE", 3600.0)));
+        when(catalogClient.obtenerProducto(2)).thenReturn(producto(2, "Manzana", 1200.0, 10));
+
+        // Act
+        List<PedidoResponse> pedidos = pedidoService.listarPedidos();
+
+        // Assert
+        assertEquals(1, pedidos.size());
+        assertEquals(1, pedidos.get(0).usuarioId());
+        verify(pedidoRepository, never()).findAll();
+    }
+
+    @Test
+    @DisplayName("shouldRejectAccessToAnotherCustomerOrder")
+    void shouldRejectAccessToAnotherCustomerOrder() {
+        // Arrange
+        autenticarUsuario(1, "CLIENTE");
+        when(pedidoRepository.findById(5)).thenReturn(Optional.of(pedido(5, 2, 2, 3, "PENDIENTE", 3600.0)));
+
+        // Act
+        AccessDeniedException exception = assertThrows(
+                AccessDeniedException.class,
+                () -> pedidoService.obtenerPedido(5)
+        );
+
+        // Assert
+        assertEquals("No puedes operar pedidos de otro usuario", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("shouldAllowCustomerToCancelOwnOrder")
+    void shouldAllowCustomerToCancelOwnOrder() {
+        // Arrange
+        autenticarUsuario(1, "CLIENTE");
+        Pedido pedido = pedido(5, 1, 2, 3, "PENDIENTE", 3600.0);
+        when(pedidoRepository.findById(5)).thenReturn(Optional.of(pedido));
+        when(catalogClient.restaurarStock(2, new InventarioRequest(3))).thenReturn(producto(2, "Manzana", 1200.0, 13));
+        when(pedidoRepository.save(pedido)).thenReturn(pedido);
+        when(catalogClient.obtenerProducto(2)).thenReturn(producto(2, "Manzana", 1200.0, 13));
+
+        // Act
+        PedidoResponse response = pedidoService.cambiarEstado(5, "CANCELADO");
+
+        // Assert
+        assertEquals("CANCELADO", response.estado());
+    }
+
+    @Test
+    @DisplayName("shouldRejectCustomerNonCancelStatusChange")
+    void shouldRejectCustomerNonCancelStatusChange() {
+        // Arrange
+        autenticarUsuario(1, "CLIENTE");
+        when(pedidoRepository.findById(5)).thenReturn(Optional.of(pedido(5, 1, 2, 3, "PENDIENTE", 3600.0)));
+
+        // Act
+        AccessDeniedException exception = assertThrows(
+                AccessDeniedException.class,
+                () -> pedidoService.cambiarEstado(5, "PAGADO")
+        );
+
+        // Assert
+        assertEquals("Los clientes solo pueden cancelar sus propios pedidos", exception.getMessage());
+        verify(pedidoRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("shouldNotRestoreStockWhenDeletedOrderIsAlreadyCancelled")
     void shouldNotRestoreStockWhenDeletedOrderIsAlreadyCancelled() {
         // Arrange
@@ -323,6 +412,23 @@ class PedidoServiceTest {
     }
 
     @Test
+    @DisplayName("shouldMapBadRequestWhenDiscountingStock")
+    void shouldMapBadRequestWhenDiscountingStock() {
+        // Arrange
+        when(catalogClient.obtenerProducto(2)).thenReturn(producto(2, "Manzana", 1200.0, 10));
+        when(catalogClient.descontarStock(2, new InventarioRequest(3))).thenThrow(feignException(400));
+
+        // Act
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> pedidoService.crearPedido(new PedidoRequest(1, 2, 3))
+        );
+
+        // Assert
+        assertEquals("Solicitud invalida al descontar inventario", exception.getMessage());
+    }
+
+    @Test
     @DisplayName("shouldMapConflictWhenDiscountingStock")
     void shouldMapConflictWhenDiscountingStock() {
         // Arrange
@@ -347,13 +453,13 @@ class PedidoServiceTest {
         when(catalogClient.descontarStock(2, new InventarioRequest(3))).thenThrow(feignException(403));
 
         // Act
-        ServicioRemotoException exception = assertThrows(
-                ServicioRemotoException.class,
+        AccessDeniedException exception = assertThrows(
+                AccessDeniedException.class,
                 () -> pedidoService.crearPedido(new PedidoRequest(1, 2, 3))
         );
 
         // Assert
-        assertEquals("No autorizado para modificar inventario", exception.getMessage());
+        assertEquals("Acceso denegado al modificar inventario", exception.getMessage());
     }
 
     @Test
@@ -365,8 +471,8 @@ class PedidoServiceTest {
         when(catalogClient.restaurarStock(2, new InventarioRequest(3))).thenThrow(feignException(401));
 
         // Act
-        ServicioRemotoException exception = assertThrows(
-                ServicioRemotoException.class,
+        BadCredentialsException exception = assertThrows(
+                BadCredentialsException.class,
                 () -> pedidoService.eliminarPedido(5)
         );
 
@@ -377,6 +483,16 @@ class PedidoServiceTest {
 
     private ProductoDTO producto(Integer id, String nombre, Double precio, Integer stock) {
         return new ProductoDTO(id, nombre, "Producto organico", precio, stock, 1);
+    }
+
+    private void autenticarUsuario(Integer id, String rol) {
+        UsuarioAutenticado usuario = new UsuarioAutenticado(id, "usuario" + id + "@mail.com", rol);
+        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                usuario,
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_" + rol))
+        );
+        SecurityContextHolder.getContext().setAuthentication(authentication);
     }
 
     private Pedido pedido(Integer id, Integer usuarioId, Integer productoId, Integer cantidad, String estado, Double monto) {

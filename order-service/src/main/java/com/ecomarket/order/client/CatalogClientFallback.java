@@ -4,10 +4,8 @@ import com.ecomarket.order.dto.InventarioRequest;
 import com.ecomarket.order.dto.ProductoDTO;
 import com.ecomarket.order.exception.ServicioRemotoException;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
 
 @Slf4j
-@Component
 public class CatalogClientFallback implements CatalogClient {
 
     @Override

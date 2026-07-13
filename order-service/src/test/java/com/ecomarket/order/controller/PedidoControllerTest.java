@@ -113,15 +113,15 @@ class PedidoControllerTest {
     void shouldReturnBadRequestWhenOrderRequestIsInvalid() throws Exception {
         // Arrange
         String requestInvalido = """
-                {"usuarioId":0,"productoId":0,"cantidad":0}
+                {"productoId":0,"cantidad":0}
                 """;
 
         // Act and Assert
         mockMvc.perform(post("/api/v1/pedidos")
-                        .contentType("application/json")
-                        .content(requestInvalido))
+                .contentType("application/json")
+                .content(requestInvalido))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.mensaje", containsString("usuarioId")));
+                .andExpect(jsonPath("$.mensaje", containsString("productoId")));
     }
 
     @Test
