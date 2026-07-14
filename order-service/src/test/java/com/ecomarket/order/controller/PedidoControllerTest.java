@@ -2,6 +2,7 @@ package com.ecomarket.order.controller;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -14,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.ecomarket.order.dto.PedidoResponse;
 import com.ecomarket.order.exception.GlobalExceptionHandler;
 import com.ecomarket.order.exception.RecursoNoEncontradoException;
+import com.ecomarket.order.model.EstadoPedido;
 import com.ecomarket.order.service.PedidoService;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -113,15 +115,15 @@ class PedidoControllerTest {
     void shouldReturnBadRequestWhenOrderRequestIsInvalid() throws Exception {
         // Arrange
         String requestInvalido = """
-                {"usuarioId":0,"productoId":0,"cantidad":0}
+                {"productoId":0,"cantidad":0}
                 """;
 
         // Act and Assert
         mockMvc.perform(post("/api/v1/pedidos")
-                        .contentType("application/json")
-                        .content(requestInvalido))
+                .contentType("application/json")
+                .content(requestInvalido))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.mensaje", containsString("usuarioId")));
+                .andExpect(jsonPath("$.mensaje", containsString("productoId")));
     }
 
     @Test
@@ -138,7 +140,7 @@ class PedidoControllerTest {
                 "ENTREGADO",
                 3600.0
         );
-        when(pedidoService.cambiarEstado(1, "ENTREGADO")).thenReturn(entregado);
+        when(pedidoService.cambiarEstado(1, EstadoPedido.ENTREGADO)).thenReturn(entregado);
 
         // Act and Assert
         mockMvc.perform(patch("/api/v1/pedidos/1/estado")
@@ -148,6 +150,82 @@ class PedidoControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("ENTREGADO"));
+
+        verify(pedidoService).cambiarEstado(1, EstadoPedido.ENTREGADO);
+    }
+
+    @Test
+    @DisplayName("shouldAcceptCancelledStatusAndCallService")
+    void shouldAcceptCancelledStatusAndCallService() throws Exception {
+        // Arrange
+        PedidoResponse cancelado = new PedidoResponse(
+                1,
+                1,
+                2,
+                "Manzana",
+                3,
+                LocalDateTime.of(2026, 6, 30, 10, 0),
+                "CANCELADO",
+                3600.0
+        );
+        when(pedidoService.cambiarEstado(1, EstadoPedido.CANCELADO)).thenReturn(cancelado);
+
+        // Act and Assert
+        mockMvc.perform(patch("/api/v1/pedidos/1/estado")
+                        .contentType("application/json")
+                        .content("""
+                                {"estado":"CANCELADO"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("CANCELADO"));
+
+        verify(pedidoService).cambiarEstado(1, EstadoPedido.CANCELADO);
+    }
+
+    @Test
+    @DisplayName("shouldReturnBadRequestWhenStatusDoesNotExist")
+    void shouldReturnBadRequestWhenStatusDoesNotExist() throws Exception {
+        assertInvalidStatusRequest("""
+                {"estado":"DEVUELTO"}
+                """);
+    }
+
+    @Test
+    @DisplayName("shouldReturnBadRequestWhenStatusIsLowercase")
+    void shouldReturnBadRequestWhenStatusIsLowercase() throws Exception {
+        assertInvalidStatusRequest("""
+                {"estado":"cancelado"}
+                """);
+    }
+
+    @Test
+    @DisplayName("shouldReturnBadRequestWhenStatusHasSpaces")
+    void shouldReturnBadRequestWhenStatusHasSpaces() throws Exception {
+        assertInvalidStatusRequest("""
+                {"estado":" CANCELADO "}
+                """);
+    }
+
+    @Test
+    @DisplayName("shouldReturnBadRequestWhenStatusIsEmpty")
+    void shouldReturnBadRequestWhenStatusIsEmpty() throws Exception {
+        assertInvalidStatusRequest("""
+                {"estado":""}
+                """);
+    }
+
+    @Test
+    @DisplayName("shouldReturnBadRequestWhenStatusIsMissing")
+    void shouldReturnBadRequestWhenStatusIsMissing() throws Exception {
+        mockMvc.perform(patch("/api/v1/pedidos/1/estado")
+                        .contentType("application/json")
+                        .content("""
+                                {}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje", containsString("estado")));
+
+        verify(pedidoService, never()).cambiarEstado(any(), any());
     }
 
     private PedidoResponse pedidoResponse(Integer id) {
@@ -161,5 +239,15 @@ class PedidoControllerTest {
                 "PENDIENTE",
                 3600.0
         );
+    }
+
+    private void assertInvalidStatusRequest(String content) throws Exception {
+        mockMvc.perform(patch("/api/v1/pedidos/1/estado")
+                        .contentType("application/json")
+                        .content(content))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje", containsString("estado")));
+
+        verify(pedidoService, never()).cambiarEstado(any(), any());
     }
 }

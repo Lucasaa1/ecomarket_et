@@ -32,17 +32,25 @@ public class SecurityConfig {
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
+                        .requestMatchers(
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
+                                "/webjars/**")
+                        .permitAll()
+
                         .requestMatchers(HttpMethod.GET, "/api/v1/pedidos/**")
                         .hasAnyRole("ADMIN", "CLIENTE")
 
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/pedidos/*/estado")
-                        .hasRole("ADMIN")
+                        .hasAnyRole("ADMIN", "CLIENTE")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/pedidos/**")
                         .hasAnyRole("ADMIN", "CLIENTE")
 
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/pedidos/**")
-                        .hasRole("ADMIN")
+                        .hasAnyRole("ADMIN", "CLIENTE")
 
                         .anyRequest().authenticated()
                 )

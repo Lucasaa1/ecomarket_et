@@ -1,0 +1,2 @@
+ALTER TABLE pedidos
+ADD COLUMN stock_restaurado BOOLEAN NOT NULL DEFAULT FALSE;

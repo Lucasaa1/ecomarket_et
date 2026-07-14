@@ -50,6 +50,10 @@ public class Pedido {
     @Column(nullable = false)
     private String estado;
 
+    @Column(name = "stock_restaurado", nullable = false)
+    @Builder.Default
+    private Boolean stockRestaurado = false;
+
     @NotNull
     @Positive
     @Column(nullable = false)

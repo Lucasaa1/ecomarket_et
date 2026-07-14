@@ -13,6 +13,7 @@ let currentUser = {
     correo: localStorage.getItem('eco_correo') || null
 };
 let carrito = [];
+const eliminacionesEnCurso = new Set();
 
 // 🌟 ALMACÉN DE DATOS EN MEMORIA PARA EDICIÓN RÁPIDA 🌟
 window.ecoStore = { productos: {}, clientes: {}, categorias: {}, pedidos: {} };
@@ -202,7 +203,7 @@ async function ecoFetch(url, options = {}) {
 }
 
 // --- ♻️ FUNCIONES CRUD GLOBALES (ELIMINAR Y REABASTECER) ♻️ ---
-window.eliminarRegistro = async function(tipo, ids) {
+window.eliminarRegistro = async function(tipo, ids, boton = null) {
     if (!confirm(`¿Estás seguro de que deseas ELIMINAR este registro de forma permanente?`)) return;
 
     let endpointBase = "";
@@ -218,33 +219,12 @@ window.eliminarRegistro = async function(tipo, ids) {
 
     try {
         const idArray = Array.isArray(ids) ? ids : [ids];
-        for (const id of idArray) {
-            
-            // --- LÓGICA DE REABASTECIMIENTO AL BORRAR ORDEN ---
-            if (tipo === 'pedido') {
-                const respPedido = await ecoFetch(`${API_PEDIDOS}/pedidos/${id}`);
-                if (respPedido.ok) {
-                    const pedidoOriginal = await respPedido.json();
-                    
-                    // Solo devolvemos stock si NO estaba ya cancelado (evita duplicar la devolución)
-                    if (pedidoOriginal.estado !== 'CANCELADO') {
-                        const resProd = await ecoFetch(`${API_CATALOGO}/productos/${pedidoOriginal.productoId}`);
-                        if (resProd.ok) {
-                            const prod = await resProd.json();
-                            prod.stock += (pedidoOriginal.cantidad || 1); // Sumar stock de vuelta
-                            
-                            // Guardar stock actualizado
-                            await ecoFetch(`${API_CATALOGO}/productos/${prod.id}`, {
-                                method: 'PUT',
-                                body: JSON.stringify(prod)
-                            });
-                        }
-                    }
-                }
-            }
-            // --- FIN REABASTECIMIENTO ---
+        const lockKey = `${tipo}:${idArray.join(',')}`;
+        if (eliminacionesEnCurso.has(lockKey)) return;
+        eliminacionesEnCurso.add(lockKey);
+        if (boton) boton.disabled = true;
 
-            // Eliminar el registro final
+        for (const id of idArray) {
             const response = await ecoFetch(`${endpointBase}/${path}/${id}`, { method: 'DELETE' });
             if (!response.ok) throw new Error(`Fallo al eliminar el ID ${id}`);
         }
@@ -256,6 +236,10 @@ window.eliminarRegistro = async function(tipo, ids) {
         if (tipo === 'pedido') renderProductos();
     } catch (error) {
         alert("Fallo de red o restricción de base de datos: " + error.message);
+    } finally {
+        const idArray = Array.isArray(ids) ? ids : [ids];
+        eliminacionesEnCurso.delete(`${tipo}:${idArray.join(',')}`);
+        if (boton) boton.disabled = false;
     }
 };
 
@@ -457,7 +441,7 @@ async function renderPedidos() {
             ` : '';
 
             const deleteBtn = puedeBorrar ? `
-                <button onclick="eliminarRegistro('pedido', [${p.ids.join(',')}])" style="background:var(--error-red); color:white; border:none; padding:5px 8px; border-radius:4px; font-size:0.7rem; cursor:pointer;">🗑️ Borrar Orden</button>
+                <button onclick="eliminarRegistro('pedido', [${p.ids.join(',')}], this)" style="background:var(--error-red); color:white; border:none; padding:5px 8px; border-radius:4px; font-size:0.7rem; cursor:pointer;">🗑️ Borrar Orden</button>
             ` : '';
 
             return `
@@ -497,10 +481,6 @@ window.cambiarEstadoPedido = async function(ids, estadoActual) {
         const estadoFinal = nuevoEstado.toUpperCase();
 
         for (const id of ids) {
-            const respGet = await ecoFetch(`${API_PEDIDOS}/pedidos/${id}`);
-            if(!respGet.ok) continue;
-            const pedidoOriginal = await respGet.json();
-
             const respEstado = await ecoFetch(`${API_PEDIDOS}/pedidos/${id}/estado`, {
                 method: 'PATCH',
                 body: JSON.stringify({ estado: estadoFinal })
@@ -512,22 +492,7 @@ window.cambiarEstadoPedido = async function(ids, estadoActual) {
                 throw new Error(`El backend rechazó el cambio (Error ${respEstado.status}). Revisa la consola.`);
             }
 
-            // Lógica de Inventario
-            if (estadoFinal === 'CANCELADO' && estadoActual.toUpperCase() !== 'CANCELADO') {
-                const resProd = await ecoFetch(`${API_CATALOGO}/productos/${pedidoOriginal.productoId}`);
-                if (resProd.ok) {
-                    const prod = await resProd.json();
-                    prod.stock += pedidoOriginal.cantidad;
-                    await ecoFetch(`${API_CATALOGO}/productos/${prod.id}`, { method: 'PUT', body: JSON.stringify(prod) });
-                }
-            } else if (estadoActual.toUpperCase() === 'CANCELADO' && estadoFinal !== 'CANCELADO') {
-                const resProd = await ecoFetch(`${API_CATALOGO}/productos/${pedidoOriginal.productoId}`);
-                if (resProd.ok) {
-                    const prod = await resProd.json();
-                    prod.stock -= pedidoOriginal.cantidad;
-                    await ecoFetch(`${API_CATALOGO}/productos/${prod.id}`, { method: 'PUT', body: JSON.stringify(prod) });
-                }
-            }
+            // El backend de pedidos coordina el stock al cancelar.
         }
 
         alert("¡Estado actualizado con éxito!");

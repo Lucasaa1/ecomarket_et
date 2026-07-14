@@ -24,6 +24,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -44,7 +45,8 @@ public class CategoriaController {
 
     private final CategoriaService categoriaService;
 
-    @Operation(summary = "Crear categoria", description = "Registra una nueva categoria en el catalogo.")
+    @Operation(summary = "Crear categoria", description = "Registra una nueva categoria en el catalogo. Requiere rol ADMIN.")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Categoria creada correctamente"),
             @ApiResponse(responseCode = "400", description = "Solicitud invalida"),
@@ -89,7 +91,8 @@ public class CategoriaController {
         return ResponseEntity.ok(agregarSelf(categoria));
     }
 
-    @Operation(summary = "Actualizar categoria", description = "Actualiza los datos de una categoria existente.")
+    @Operation(summary = "Actualizar categoria", description = "Actualiza los datos de una categoria existente. Requiere rol ADMIN.")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Categoria actualizada correctamente"),
             @ApiResponse(responseCode = "400", description = "Solicitud invalida"),
@@ -109,7 +112,8 @@ public class CategoriaController {
         return ResponseEntity.ok(categoria);
     }
 
-    @Operation(summary = "Eliminar categoria", description = "Elimina una categoria por su identificador.")
+    @Operation(summary = "Eliminar categoria", description = "Elimina una categoria por su identificador. Requiere rol ADMIN.")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "400", description = "Categoria con productos asociados"),
             @ApiResponse(responseCode = "204", description = "Categoria eliminada correctamente"),

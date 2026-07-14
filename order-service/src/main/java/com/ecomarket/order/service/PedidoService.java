@@ -8,14 +8,19 @@ import com.ecomarket.order.dto.ProductoDTO;
 import com.ecomarket.order.exception.RecursoNoEncontradoException;
 import com.ecomarket.order.exception.ServicioRemotoException;
 import com.ecomarket.order.exception.StockInsuficienteException;
+import com.ecomarket.order.model.EstadoPedido;
 import com.ecomarket.order.model.Pedido;
 import com.ecomarket.order.repository.PedidoRepository;
+import com.ecomarket.order.security.UsuarioAutenticado;
 import feign.FeignException;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,7 +36,9 @@ public class PedidoService {
 
     @Transactional
     public PedidoResponse crearPedido(PedidoRequest request) {
-        log.info("Iniciando creacion de pedido para usuario {} y producto {}", request.usuarioId(), request.productoId());
+        UsuarioAutenticado usuario = obtenerUsuarioAutenticado();
+        log.info("Iniciando creacion de pedido para usuario autenticado {} y producto {}",
+                usuario.id(), request.productoId());
         ProductoDTO producto = obtenerProductoRemoto(request.productoId());
         validarStock(producto, request.cantidad());
 
@@ -42,11 +49,12 @@ public class PedidoService {
                     request.cantidad(), producto.precio(), montoTotal);
 
             Pedido pedido = Pedido.builder()
-                    .usuarioId(request.usuarioId())
+                    .usuarioId(usuario.id())
                     .productoId(request.productoId())
                     .cantidad(request.cantidad())
                     .fecha(LocalDateTime.now())
                     .estado("PENDIENTE")
+                    .stockRestaurado(false)
                     .monto(montoTotal)
                     .build();
 
@@ -63,8 +71,13 @@ public class PedidoService {
 
     @Transactional(readOnly = true)
     public List<PedidoResponse> listarPedidos() {
-        log.info("Listando pedidos");
-        List<PedidoResponse> pedidos = pedidoRepository.findAll()
+        UsuarioAutenticado usuario = obtenerUsuarioAutenticado();
+        log.info("Listando pedidos para usuario {} con rol {}", usuario.id(), usuario.rol());
+        List<Pedido> pedidosBase = usuario.esAdmin()
+                ? pedidoRepository.findAll()
+                : pedidoRepository.findAllByUsuarioId(usuario.id());
+
+        List<PedidoResponse> pedidos = pedidosBase
                 .stream()
                 .map(this::mapearRespuestaConProducto)
                 .toList();
@@ -74,21 +87,29 @@ public class PedidoService {
 
     @Transactional(readOnly = true)
     public PedidoResponse obtenerPedido(Integer id) {
+        UsuarioAutenticado usuario = obtenerUsuarioAutenticado();
         log.info("Buscando pedido con id {}", id);
         Pedido pedido = buscarPedido(id);
+        validarAccesoPedido(usuario, pedido);
         return mapearRespuestaConProducto(pedido);
     }
 
     @Transactional
     public void eliminarPedido(Integer id) {
+        UsuarioAutenticado usuario = obtenerUsuarioAutenticado();
         log.info("Iniciando eliminacion de pedido con id {}", id);
         Pedido pedido = buscarPedido(id);
+        validarAccesoPedido(usuario, pedido);
+        log.info("Evaluando eliminacion de pedido {}. producto={}, cantidad={}, estado={}, stockRestaurado={}",
+                id, pedido.getProductoId(), pedido.getCantidad(), pedido.getEstado(), pedido.getStockRestaurado());
 
-        if (!ESTADO_CANCELADO.equals(pedido.getEstado())) {
+        if (debeRestaurarStock(pedido)) {
             restaurarStockRemoto(pedido.getProductoId(), pedido.getCantidad());
-            log.info("Stock restaurado antes de eliminar pedido {}", id);
+            marcarStockRestaurado(pedido);
+            log.info("Stock restaurado una vez antes de eliminar pedido {}", id);
         } else {
-            log.info("Pedido {} ya estaba cancelado; no se restaura stock nuevamente", id);
+            log.info("Pedido {} no requiere restauracion de stock; estado={}, stockRestaurado={}",
+                    id, pedido.getEstado(), pedido.getStockRestaurado());
         }
 
         pedidoRepository.delete(pedido);
@@ -96,24 +117,42 @@ public class PedidoService {
     }
 
     @Transactional
-    public PedidoResponse cambiarEstado(Integer id, String estado) {
+    public PedidoResponse cambiarEstado(Integer id, EstadoPedido estado) {
+        UsuarioAutenticado usuario = obtenerUsuarioAutenticado();
         log.info("Iniciando cambio de estado para pedido {} a {}", id, estado);
+        if (estado == null) {
+            throw new IllegalArgumentException("El estado es obligatorio");
+        }
         Pedido pedido = buscarPedido(id);
-        String estadoNormalizado = normalizarEstado(estado);
+        validarAccesoPedido(usuario, pedido);
+        log.info("Evaluando cambio de estado de pedido {}. producto={}, cantidad={}, estadoActual={}, stockRestaurado={}",
+                id, pedido.getProductoId(), pedido.getCantidad(), pedido.getEstado(), pedido.getStockRestaurado());
+
+        if (!usuario.esAdmin() && estado != EstadoPedido.CANCELADO) {
+            log.warn("Cambio de estado rechazado: usuario {} no puede cambiar pedido {} a {}",
+                    usuario.id(), id, estado);
+            throw new AccessDeniedException("Los clientes solo pueden cancelar sus propios pedidos");
+        }
 
         if (ESTADO_CANCELADO.equals(pedido.getEstado())) {
             log.warn("Cambio de estado rechazado: pedido {} ya esta cancelado", id);
             throw new IllegalArgumentException("El pedido ya esta cancelado y no puede cambiar de estado");
         }
 
-        if (ESTADO_CANCELADO.equals(estadoNormalizado)) {
-            restaurarStockRemoto(pedido.getProductoId(), pedido.getCantidad());
-            log.info("Stock restaurado por cancelacion de pedido {}", id);
+        if (estado == EstadoPedido.CANCELADO) {
+            if (debeRestaurarStock(pedido)) {
+                restaurarStockRemoto(pedido.getProductoId(), pedido.getCantidad());
+                marcarStockRestaurado(pedido);
+                log.info("Stock restaurado una vez por cancelacion de pedido {}", id);
+            } else {
+                log.info("Pedido {} no requiere restauracion al cancelar; stockRestaurado={}",
+                        id, pedido.getStockRestaurado());
+            }
         }
 
-        pedido.setEstado(estadoNormalizado);
+        pedido.setEstado(estado.name());
         Pedido actualizado = pedidoRepository.save(pedido);
-        log.info("Estado de pedido {} cambiado a {}", id, estadoNormalizado);
+        log.info("Estado de pedido {} cambiado a {}", id, estado);
         return mapearRespuestaConProducto(actualizado);
     }
 
@@ -123,6 +162,34 @@ public class PedidoService {
                     log.warn("Pedido no encontrado con id {}", id);
                     return new RecursoNoEncontradoException("Pedido no encontrado");
                 });
+    }
+
+    private UsuarioAutenticado obtenerUsuarioAutenticado() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof UsuarioAutenticado usuario)) {
+            log.warn("Operacion de pedidos rechazada: usuario autenticado no disponible");
+            throw new AccessDeniedException("Usuario autenticado no disponible");
+        }
+        return usuario;
+    }
+
+    private void validarAccesoPedido(UsuarioAutenticado usuario, Pedido pedido) {
+        if (usuario.esAdmin() || pedido.getUsuarioId().equals(usuario.id())) {
+            return;
+        }
+        log.warn("Acceso denegado: usuario {} intento operar pedido {} del usuario {}",
+                usuario.id(), pedido.getId(), pedido.getUsuarioId());
+        throw new AccessDeniedException("No puedes operar pedidos de otro usuario");
+    }
+
+    private boolean debeRestaurarStock(Pedido pedido) {
+        return !ESTADO_CANCELADO.equals(pedido.getEstado()) && !Boolean.TRUE.equals(pedido.getStockRestaurado());
+    }
+
+    private void marcarStockRestaurado(Pedido pedido) {
+        pedido.setStockRestaurado(true);
+        pedidoRepository.saveAndFlush(pedido);
+        log.info("Pedido {} marcado con stock restaurado", pedido.getId());
     }
 
     private ProductoDTO obtenerProductoRemoto(Integer productoId) {
@@ -141,6 +208,12 @@ public class PedidoService {
         } catch (FeignException.BadRequest ex) {
             log.warn("catalog-service rechazo solicitud para producto {}: {}", productoId, ex.getMessage());
             throw new IllegalArgumentException("Solicitud invalida al consultar catalogo");
+        } catch (FeignException.Forbidden ex) {
+            log.warn("catalog-service rechazo consulta de producto por permisos. producto={}", productoId);
+            throw new AccessDeniedException("Acceso denegado al consultar catalogo");
+        } catch (FeignException.Unauthorized ex) {
+            log.warn("catalog-service rechazo consulta de producto por falta de autenticacion. producto={}", productoId);
+            throw new BadCredentialsException("No autenticado para consultar catalogo");
         } catch (FeignException ex) {
             log.error("Error llamando catalog-service para producto {}. status={}", productoId, ex.status(), ex);
             throw new ServicioRemotoException("No fue posible consultar el catalogo de productos");
@@ -160,15 +233,15 @@ public class PedidoService {
             log.warn("No se pudo descontar stock por stock insuficiente. producto={}, cantidad={}", productoId, cantidad);
             throw new StockInsuficienteException("Stock insuficiente para el producto solicitado");
         } catch (FeignException.BadRequest ex) {
-            log.warn("No se pudo descontar stock por solicitud invalida o stock insuficiente. producto={}, cantidad={}",
+            log.warn("catalog-service rechazo descuento de stock por solicitud invalida. producto={}, cantidad={}",
                     productoId, cantidad);
-            throw new StockInsuficienteException("Stock insuficiente para el producto solicitado");
+            throw new IllegalArgumentException("Solicitud invalida al descontar inventario");
         } catch (FeignException.Forbidden ex) {
             log.warn("catalog-service rechazo descuento de stock por permisos. producto={}", productoId);
-            throw new ServicioRemotoException("No autorizado para modificar inventario");
+            throw new AccessDeniedException("Acceso denegado al modificar inventario");
         } catch (FeignException.Unauthorized ex) {
             log.warn("catalog-service rechazo descuento de stock por falta de autenticacion. producto={}", productoId);
-            throw new ServicioRemotoException("No autenticado para modificar inventario");
+            throw new BadCredentialsException("No autenticado para modificar inventario");
         } catch (FeignException ex) {
             log.error("Error inesperado descontando stock. producto={}, status={}", productoId, ex.status(), ex);
             throw new ServicioRemotoException("No fue posible descontar stock del producto");
@@ -179,7 +252,8 @@ public class PedidoService {
         try {
             log.info("Solicitando restauracion de stock. producto={}, cantidad={}", productoId, cantidad);
             ProductoDTO producto = catalogClient.restaurarStock(productoId, new InventarioRequest(cantidad));
-            log.info("Restauracion confirmada por catalog-service. producto={}, stockActual={}", producto.id(), producto.stock());
+            log.info("Restauracion confirmada por catalog-service. producto={}, cantidad={}, stockActual={}",
+                    producto.id(), cantidad, producto.stock());
             return producto;
         } catch (FeignException.NotFound ex) {
             log.warn("No se pudo restaurar stock: producto {} no existe", productoId);
@@ -189,10 +263,10 @@ public class PedidoService {
             throw new IllegalArgumentException("Solicitud invalida al restaurar inventario");
         } catch (FeignException.Forbidden ex) {
             log.warn("catalog-service rechazo restauracion de stock por permisos. producto={}", productoId);
-            throw new ServicioRemotoException("No autorizado para modificar inventario");
+            throw new AccessDeniedException("Acceso denegado al modificar inventario");
         } catch (FeignException.Unauthorized ex) {
             log.warn("catalog-service rechazo restauracion de stock por falta de autenticacion. producto={}", productoId);
-            throw new ServicioRemotoException("No autenticado para modificar inventario");
+            throw new BadCredentialsException("No autenticado para modificar inventario");
         } catch (FeignException ex) {
             log.error("Error inesperado restaurando stock. producto={}, status={}", productoId, ex.status(), ex);
             throw new ServicioRemotoException("No fue posible restaurar stock del producto");
@@ -207,18 +281,6 @@ public class PedidoService {
         }
         log.info("Stock validado para producto {}. solicitado={}, disponible={}",
                 producto.id(), cantidad, producto.stock());
-    }
-
-    private String normalizarEstado(String estado) {
-        String estadoNormalizado = estado.trim().toUpperCase(Locale.ROOT);
-        if (!estadoNormalizado.equals("PENDIENTE")
-                && !estadoNormalizado.equals("PAGADO")
-                && !estadoNormalizado.equals("ENTREGADO")
-                && !estadoNormalizado.equals(ESTADO_CANCELADO)) {
-            log.warn("Estado de pedido invalido recibido: {}", estado);
-            throw new IllegalArgumentException("Estado permitido: PENDIENTE, PAGADO, ENTREGADO o CANCELADO");
-        }
-        return estadoNormalizado;
     }
 
     private PedidoResponse mapearRespuestaConProducto(Pedido pedido) {

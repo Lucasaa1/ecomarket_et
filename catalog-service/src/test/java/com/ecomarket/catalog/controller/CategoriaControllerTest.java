@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.web.filter.ForwardedHeaderFilter;
 
 @ExtendWith(MockitoExtension.class)
 class CategoriaControllerTest {
@@ -42,6 +43,7 @@ class CategoriaControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(new CategoriaController(categoriaService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(validator)
+                .addFilters(new ForwardedHeaderFilter())
                 .build();
     }
 
@@ -98,6 +100,20 @@ class CategoriaControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nombre").value("Frutas"))
                 .andExpect(jsonPath("$._links.self.href", containsString("/api/v1/categorias/1")));
+    }
+
+    @Test
+    @DisplayName("shouldBuildCategoryLinksFromForwardedGatewayHeaders")
+    void shouldBuildCategoryLinksFromForwardedGatewayHeaders() throws Exception {
+        // Arrange
+        when(categoriaService.obtenerCategoria(1)).thenReturn(new CategoriaResponse(1, "Frutas"));
+
+        // Act and Assert
+        mockMvc.perform(get("/api/v1/categorias/1")
+                        .header("X-Forwarded-Host", "localhost:8083")
+                        .header("X-Forwarded-Proto", "http"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._links.self.href").value("http://localhost:8083/api/v1/categorias/1"));
     }
 
     @Test

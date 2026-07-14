@@ -22,6 +22,14 @@ public class JwtService {
         return obtenerClaims(token).getSubject();
     }
 
+    public Integer obtenerUsuarioId(String token) {
+        Number usuarioId = obtenerClaims(token).get("usuarioId", Number.class);
+        if (usuarioId == null) {
+            throw new IllegalArgumentException("Token JWT sin usuarioId");
+        }
+        return usuarioId.intValue();
+    }
+
     public String obtenerRol(String token) {
         return obtenerClaims(token).get("rol", String.class);
     }

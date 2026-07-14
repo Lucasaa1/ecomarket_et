@@ -30,6 +30,7 @@ public class JwtService {
 
         return Jwts.builder()
                 .subject(usuario.getCorreo())
+                .claim("usuarioId", usuario.getId())
                 .claim("correo", usuario.getCorreo())
                 .claim("rol", usuario.getRol())
                 .issuedAt(ahora)

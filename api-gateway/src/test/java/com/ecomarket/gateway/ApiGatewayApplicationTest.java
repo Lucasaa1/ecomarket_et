@@ -26,4 +26,16 @@ class ApiGatewayApplicationTest {
         assertThat(environment.getProperty("spring.cloud.gateway.server.webflux.routes[2].predicates[0]"))
                 .contains("/api/v1/pedidos/**");
     }
+
+    @Test
+    void shouldRouteCatalogAndOrdersWithoutCycles() {
+        assertThat(environment.getProperty("spring.cloud.gateway.server.webflux.routes[1].id"))
+                .isEqualTo("catalog-service");
+        assertThat(environment.getProperty("spring.cloud.gateway.server.webflux.routes[1].uri"))
+                .isEqualTo("http://localhost:8081");
+        assertThat(environment.getProperty("spring.cloud.gateway.server.webflux.routes[2].id"))
+                .isEqualTo("order-service");
+        assertThat(environment.getProperty("spring.cloud.gateway.server.webflux.routes[2].uri"))
+                .isEqualTo("http://localhost:8082");
+    }
 }
